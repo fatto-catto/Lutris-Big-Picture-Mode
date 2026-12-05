@@ -140,6 +140,14 @@ class LutrisApplication(Gtk.Application):
             None,
         )
         self.add_main_option(
+            "big-picture",
+            0,
+            GLib.OptionFlags.NONE,
+            GLib.OptionArg.NONE,
+            _("Start in Big Picture Mode, a fullscreen mode for TVs and gamepads"),
+            None,
+        )
+        self.add_main_option(
             "debug",
             ord("d"),
             GLib.OptionFlags.NONE,
@@ -728,6 +736,9 @@ class LutrisApplication(Gtk.Application):
         # Graphical commands
         self.set_tray_icon()
         self.activate()
+
+        if options.contains("big-picture") and self.window:
+            self.window.big_picture.enter()
 
         if not action:
             if db_game and db_game["installed"]:

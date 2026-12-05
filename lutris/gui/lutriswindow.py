@@ -37,6 +37,7 @@ from lutris.game import (
 )
 from lutris.gui import dialogs
 from lutris.gui.addgameswindow import AddGamesWindow
+from lutris.gui.big_picture import BigPictureMode
 from lutris.gui.config.edit_saved_search import SearchFiltersBox
 from lutris.gui.config.preferences_dialog import PreferencesDialog
 from lutris.gui.dialogs import ClientLoginDialog, ErrorDialog, QuestionDialog, get_error_handler, register_error_handler
@@ -140,6 +141,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         self.current_view = Gtk.Box()
         self.views = {}
         self._is_busy = False
+        self.big_picture = BigPictureMode(self)
 
         self.dynamic_categories_game_factories: dict[str, Callable[[], list]] = {
             "recent": self.get_recent_games,
@@ -260,6 +262,7 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
                 default=self.filter_installed,
                 accel="<Primary>i",
             ),
+            "big-picture": Action(self.on_toggle_big_picture, accel="F11"),
             "toggle-viewtype": Action(self.on_toggle_viewtype),
             "toggle-badges": Action(
                 self.on_toggle_badges,
@@ -762,6 +765,14 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         return medias[service.default_format]()
 
     def update_revealer(self, games=None):
+        if self.big_picture.active:
+            # The game bar is for the mouse; Big Picture Mode launches games from the grid.
+            if games is not None and self.game_bar:
+                self.game_bar.destroy()
+                self.game_bar = None
+            self.game_revealer.set_reveal_child(False)
+            return
+
         if games is not None:  # games can be an empty list!
             if self.game_bar:
                 self.game_bar.destroy()
@@ -1208,10 +1219,12 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
         """
         if not widget.get_window():
             return
-        self.maximized = widget.is_maximized()
         size = widget.get_size()
-        if not self.maximized:
-            self.window_size = size
+        if not self.big_picture.active:
+            # A fullscreen size must not replace the size of the normal window
+            self.maximized = widget.is_maximized()
+            if not self.maximized:
+                self.window_size = size
         self.search_entry.set_size_request(min(max(50, size[0] - 470), 800), -1)
 
     def on_window_delete(self, *_args):
@@ -1232,7 +1245,8 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
 
     def on_window_configure(self, *_args):
         """Callback triggered when the window is moved, resized..."""
-        self.window_x, self.window_y = self.get_position()
+        if not self.big_picture.active:
+            self.window_x, self.window_y = self.get_position()
 
     @GtkTemplate.Callback
     def on_destroy(self, *_args):
@@ -1395,6 +1409,10 @@ class LutrisWindow(Gtk.ApplicationWindow, DialogLaunchUIDelegate, DialogInstallU
 
         GLib.idle_add(self.update_revealer, games)
         return False
+
+    def on_toggle_big_picture(self, *_args):
+        """Enters or leaves Big Picture Mode, the fullscreen, gamepad-friendly view for TVs."""
+        self.big_picture.toggle()
 
     def on_toggle_badges(self, _widget, _data):
         """Event handler to toggle badge visibility"""

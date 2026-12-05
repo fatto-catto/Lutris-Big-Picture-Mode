@@ -102,3 +102,27 @@
 .cuddledcheckbox label {
   margin-right: 0px
 }
+/* Big Picture Mode: sized to be read from across a room */
+
+.big-picture-menu {
+  background-color: @theme_bg_color;
+  border: 2px solid alpha(currentColor, .3);
+  border-radius: 12px;
+}
+
+.big-picture-title {
+  font-size: 36px;
+  font-weight: bold;
+}
+
+.big-picture-button {
+  font-size: 24px;
+  padding: 18px 48px;
+  min-width: 420px;
+}
+
+.big-picture-button:focus {
+  background-image: none;
+  background-color: @theme_selected_bg_color;
+  color: @theme_selected_fg_color;
+}
