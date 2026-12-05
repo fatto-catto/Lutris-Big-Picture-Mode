@@ -152,3 +152,26 @@ class TestGamepadNavigator(unittest.TestCase):
         # value 2 is the kernel's key repeat; Lutris does its own
         self.feed(bp.EV_KEY, bp.BTN_SOUTH, 2)
         self.assertEqual(self.keys, [])
+
+
+class TestSafeArea(unittest.TestCase):
+    def test_clamp(self):
+        self.assertEqual(bp.clamp_safe_area(-3), 0)
+        self.assertEqual(bp.clamp_safe_area(7), 7)
+        self.assertEqual(bp.clamp_safe_area(99), bp.SAFE_AREA_MAX)
+
+    def test_margins_are_a_percentage_of_each_dimension(self):
+        self.assertEqual(bp.safe_area_margins(1920, 1080, 5), (96, 54))
+        self.assertEqual(bp.safe_area_margins(1920, 1080, 0), (0, 0))
+
+    def test_margins_clamp_the_percentage(self):
+        self.assertEqual(bp.safe_area_margins(1000, 1000, 80), (150, 150))
+
+    def test_step_clamps_at_both_ends(self):
+        self.assertEqual(bp.step_safe_area(bp.SAFE_AREA_MAX, 1), bp.SAFE_AREA_MAX)
+        self.assertEqual(bp.step_safe_area(0, -1), 0)
+        self.assertEqual(bp.step_safe_area(4, 1), 5)
+
+    def test_step_can_wrap_to_zero(self):
+        self.assertEqual(bp.step_safe_area(bp.SAFE_AREA_MAX, 1, wrap=True), 0)
+        self.assertEqual(bp.step_safe_area(3, 1, wrap=True), 4)

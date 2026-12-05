@@ -14,7 +14,10 @@ The original Lutris README is in [`README.rst`](../README.rst).
   settings, so the normal window comes back exactly as it was.
 - Turns any connected gamepad into keyboard navigation. Gamepads are read through `evdev`, which Lutris
   already depends on.
-- Has a pause menu with **Resume**, **Exit Big Picture Mode** and **Quit Lutris**, so you never need a keyboard.
+- Has a pause menu with **Resume**, **Screen Edge Margin**, **Exit Big Picture Mode** and **Quit Lutris**,
+  so you never need a keyboard.
+- Has an adjustable **safe area** for displays that crop the picture, such as CRTs and many TVs
+  (see [Overscan and the safe area](#overscan-and-the-safe-area)).
 - Ignores the gamepad while a game has focus, so pressing Start in a game doesn't open Lutris's menu.
 
 ### Controls
@@ -28,6 +31,24 @@ The original Lutris README is in [`README.rst`](../README.rst).
 | Start, Select, Guide  | Open or close the pause menu            |
 
 Keyboard: arrow keys, Enter, Escape and F11 work as you would expect.
+
+### Overscan and the safe area
+
+Some displays, CRTs in particular, hide the outer edge of the picture. To keep everything visible, Big Picture
+Mode can inset its contents from all four edges:
+
+1. Press **Start** (or Select/Guide) to open the pause menu.
+2. Move down to **Screen Edge Margin**.
+3. Press **left/right** to change the margin in 1% steps (0-15%). **A** also steps it up, wrapping back to 0
+   after the maximum. The change shows immediately behind the menu.
+4. Press **B** to close the menu.
+
+The margin is a percentage of the screen's width and height, applied to every side, and it is saved, so you
+only set it once. It only applies in Big Picture Mode; the normal window is unaffected. The default is 0%.
+Start around 5% and raise it until the left, right, top and bottom edges of the content are all visible.
+
+If you stream with Sunshine, remember that the overscan happens on the display, after the picture leaves the
+host, so the margin is applied to the streamed image and nothing else needs changing on the host.
 
 ## Setting up with Sunshine
 
@@ -99,6 +120,7 @@ from the couch.
   think the app has already exited. Use **Auto-detach** if you often start streams with Lutris already open.
 - **Use large covers.** Icon size follows your normal zoom setting. For a TV, set it to the largest cover size
   (view options → zoom). There is no separate Big Picture size yet.
+- **One margin for all sides.** The safe area is a single percentage, not separate values for each edge.
 - **No remapping.** The button mapping in the table above is fixed.
 - **Fullscreen needs a window manager or compositor** that honours fullscreen requests, which every common
   desktop does. Without one the window will not fill the screen.

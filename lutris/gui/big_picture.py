@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from gi.repository import Gdk, GLib, Gtk
 
+from lutris import settings
 from lutris.util.log import logger
 
 try:
@@ -68,6 +69,40 @@ STICK_THRESHOLD = 0.5
 # repeats afterwards, both in milliseconds.
 REPEAT_DELAY_MS = 400
 REPEAT_INTERVAL_MS = 110
+
+# The safe area keeps content away from the screen edges, for displays (CRTs, many TVs) that
+# crop the picture. It is a percentage of the screen's width and height, applied to every side.
+SAFE_AREA_SETTING = "big_picture_safe_area"
+SAFE_AREA_MAX = 15
+
+
+def clamp_safe_area(value: int) -> int:
+    """Limits a safe area percentage to the supported range."""
+    return max(0, min(SAFE_AREA_MAX, int(value)))
+
+
+def read_safe_area() -> int:
+    """The saved safe area percentage; 0 if there is none or it is not a number."""
+    try:
+        return clamp_safe_area(int(settings.read_setting(SAFE_AREA_SETTING, default="0")))
+    except ValueError:
+        return 0
+
+
+def step_safe_area(value: int, step: int, wrap: bool = False) -> int:
+    """Moves a safe area percentage by 'step'. With 'wrap', going past the maximum starts again
+    from 0, so a single button can cycle through every value."""
+    result = value + step
+    if wrap and result > SAFE_AREA_MAX:
+        return 0
+    return clamp_safe_area(result)
+
+
+def safe_area_margins(width: int, height: int, percent: int) -> tuple[int, int]:
+    """Returns the (horizontal, vertical) margin in pixels for a safe area percentage."""
+    percent = clamp_safe_area(percent)
+    return round(width * percent / 100), round(height * percent / 100)
+
 
 # What happens when a button is pressed: a key to send, or the special MENU action.
 MENU = "menu"
@@ -324,8 +359,12 @@ class BigPictureMenu(Gtk.Dialog):
     EXIT_MODE = 2
     QUIT = 3
 
-    def __init__(self, parent: Gtk.Window) -> None:
+    def __init__(
+        self, parent: Gtk.Window, safe_area: int = 0, on_safe_area_changed: Callable[[int], None] | None = None
+    ) -> None:
         super().__init__(title=_("Big Picture Mode"), transient_for=parent, modal=True, destroy_with_parent=True)
+        self.safe_area = clamp_safe_area(safe_area)
+        self._on_safe_area_changed = on_safe_area_changed
         self.set_decorated(False)
         self.set_position(Gtk.WindowPosition.CENTER_ON_PARENT)
         self.get_style_context().add_class(CSS_CLASS)
@@ -348,10 +387,40 @@ class BigPictureMenu(Gtk.Dialog):
             box.pack_start(button, False, False, 0)
             first = first or button
 
+        # Sits between Resume and the exit items; Left/Right change it, A steps it up
+        self.safe_area_button = Gtk.Button()
+        self.safe_area_button.get_style_context().add_class("big-picture-button")
+        self.safe_area_button.connect("clicked", lambda _b: self.change_safe_area(1, wrap=True))
+        self.safe_area_button.connect("key-press-event", self._on_safe_area_key)
+        box.pack_start(self.safe_area_button, False, False, 0)
+        box.reorder_child(self.safe_area_button, 2)  # after the title and the Resume button
+        self._update_safe_area_label()
+
         self.get_content_area().add(box)
         self.show_all()
         if first:
             first.grab_focus()
+
+    def _update_safe_area_label(self) -> None:
+        self.safe_area_button.set_label(_("◀  Screen Edge Margin: {percent}%  ▶").format(percent=self.safe_area))
+
+    def _on_safe_area_key(self, _button: Gtk.Button, event: Gdk.EventKey) -> bool:
+        if event.keyval == Gdk.KEY_Left:
+            self.change_safe_area(-1)
+            return True
+        if event.keyval == Gdk.KEY_Right:
+            self.change_safe_area(1)
+            return True
+        return False
+
+    def change_safe_area(self, step: int, wrap: bool = False) -> None:
+        value = step_safe_area(self.safe_area, step, wrap)
+        if value == self.safe_area:
+            return
+        self.safe_area = value
+        self._update_safe_area_label()
+        if self._on_safe_area_changed:
+            self._on_safe_area_changed(value)
 
 
 class BigPictureMode:
@@ -363,6 +432,8 @@ class BigPictureMode:
         self.navigator = GamepadNavigator(self.send_key, self.show_menu)
         self._menu: BigPictureMenu | None = None
         self._side_panel_was_visible = False
+        self.safe_area = read_safe_area()
+        self._size_handler = 0
 
     # Entering and leaving
 
@@ -389,6 +460,8 @@ class BigPictureMode:
         if titlebar := window.get_titlebar():
             titlebar.hide()
         window.fullscreen()
+        self._size_handler = window.connect("size-allocate", self._on_window_size_allocate)
+        self.apply_safe_area()
 
         window.current_view.grab_focus()
         self.navigator.start()
@@ -401,6 +474,10 @@ class BigPictureMode:
         window = self.window
         self.navigator.stop()
         self.close_menu()
+        if self._size_handler:
+            window.disconnect(self._size_handler)
+            self._size_handler = 0
+        self.apply_safe_area()
 
         window.unfullscreen()
         if titlebar := window.get_titlebar():
@@ -408,6 +485,35 @@ class BigPictureMode:
         window.get_style_context().remove_class(CSS_CLASS)
         window.sidebar_revealer.set_reveal_child(self._side_panel_was_visible)
         window.update_revealer()
+
+    # The safe area
+
+    def set_safe_area(self, percent: int) -> None:
+        """Sets and saves the safe area, and applies it right away."""
+        self.safe_area = clamp_safe_area(percent)
+        settings.write_setting(SAFE_AREA_SETTING, self.safe_area)
+        self.apply_safe_area()
+
+    def apply_safe_area(self) -> None:
+        """Insets the window's contents from the screen edges, or removes the inset
+        when Big Picture Mode is not active."""
+        content = self.window.get_child()
+        if not content:
+            return
+        horizontal, vertical = (0, 0)
+        if self.active:
+            horizontal, vertical = safe_area_margins(
+                self.window.get_allocated_width(), self.window.get_allocated_height(), self.safe_area
+            )
+        content.set_margin_start(horizontal)
+        content.set_margin_end(horizontal)
+        content.set_margin_top(vertical)
+        content.set_margin_bottom(vertical)
+
+    def _on_window_size_allocate(self, _window: Gtk.Window, _allocation: Gdk.Rectangle) -> None:
+        # The margins depend on the window's size, which is not final until the window manager
+        # has made it fullscreen. The margins are on the child, so this does not change the window's size.
+        self.apply_safe_area()
 
     # The pause menu
 
@@ -419,7 +525,7 @@ class BigPictureMode:
         if not self.has_focus():
             return
 
-        self._menu = BigPictureMenu(self.window)
+        self._menu = BigPictureMenu(self.window, self.safe_area, self.set_safe_area)
         self._menu.connect("response", self._on_menu_response)
         self._menu.show()
 
